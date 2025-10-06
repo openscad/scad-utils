@@ -1,109 +1,92 @@
-// Copyright (c) 2013 Oskar Linde. All rights reserved.
-// License: BSD
+// ============================================================================
+// Morphology Utilities (2D)
+// ----------------------------------------------------------------------------
+// Provides basic 2D morphological operations:
+// - outset(d=1): offset polygon outward
+// - inset(d=1): offset polygon inward
+// - fillet(r=1): fillet concave corners
+// - rounding(r=1): round convex corners
+// - shell(d, center=false): create a band (shell) around a polygon
 //
-// This library contains basic 2D morphology operations
-//
-// outset(d=1)            - creates a polygon at an offset d outside a 2D shape
-// inset(d=1)             - creates a polygon at an offset d inside a 2D shape
-// fillet(r=1)            - adds fillets of radius r to all concave corners of a 2D shape
-// rounding(r=1)          - adds rounding to all convex corners of a 2D shape
-// shell(d,center=false)  - makes a shell of width d along the edge of a 2D shape
-//                        - positive values of d places the shell on the outside
-//                        - negative values of d places the shell on the inside
-//                        - center=true and positive d places the shell centered on the edge
+// Notes:
+// - Works around version-specific issues with minkowski/projection
+// - Internal `_inverse()` helper used for inset/boolean operations
+// ============================================================================
 
-module outset(d=1) {
-	// Bug workaround for older OpenSCAD versions
-	if (version_num() < 20130424) render() outset_extruded(d) children();
-	else minkowski() {
-		circle(r=d);
-		children();
-	}
+// --- Outset / Inset ---------------------------------------------------------
+
+// Outset: grows a shape outward by distance d
+module outset(d = 1) {
+  // Bug workaround for older OpenSCAD versions
+  if (version_num() < 20130424)
+    render() outset_extruded(d) children();
+  else
+    minkowski() {
+      circle(r=d);
+      children();
+    }
 }
 
-module outset_extruded(d=1) {
-   projection(cut=true) minkowski() {
-        cylinder(r=d);
-        linear_extrude(center=true) children();
-   }
+// Helper for older OpenSCAD: emulate outset by extrusion + projection
+module outset_extruded(d = 1) {
+  projection(cut=true)
+    minkowski() {
+      cylinder(r=d);
+      linear_extrude(center=true) children();
+    }
 }
 
-module inset(d=1) {
-	 render() inverse() outset(d=d) inverse() children();
+// Inset: shrinks a shape inward by distance d
+module inset(d = 1) {
+  render() _inverse() outset(d=d) _inverse() children();
 }
 
-module fillet(r=1) {
-	inset(d=r) render() outset(d=r) children();
+// --- Corner Modifiers -------------------------------------------------------
+
+// Fillet: adds arcs of radius r to concave corners
+module fillet(r = 1) {
+  inset(d=r) render() outset(d=r) children();
 }
 
-module rounding(r=1) {
-	outset(d=r) inset(d=r) children();
+// Rounding: rounds convex corners with arcs of radius r
+module rounding(r = 1) {
+  outset(d=r) inset(d=r) children();
 }
 
-module shell(d,center=false) {
-	if (center && d > 0) {
-		difference() {
-			outset(d=d/2) children();
-			inset(d=d/2) children();
-		}
-	}
-	if (!center && d > 0) {
-		difference() {
-			outset(d=d) children();
-			children();
-		}
-	}
-	if (!center && d < 0) {
-		difference() {
-			children();
-			inset(d=-d) children();
-		}
-	}
-	if (d == 0) children();
+// --- Shells ----------------------------------------------------------------
+
+// Shell: creates a band of width d around the polygon edge
+// - d > 0, center=false: shell on the outside
+// - d < 0, center=false: shell on the inside
+// - center=true: shell straddles the edge
+module shell(d, center = false) {
+  if (center && d > 0) {
+    difference() {
+      outset(d=d / 2) children();
+      inset(d=d / 2) children();
+    }
+  }
+  if (!center && d > 0) {
+    difference() {
+      outset(d=d) children();
+      children();
+    }
+  }
+  if (!center && d < 0) {
+    difference() {
+      children();
+      inset(d=-d) children();
+    }
+  }
+  if (d == 0) children();
 }
 
+// --- Internal Helpers -------------------------------------------------------
 
-// Below are for internal use only
-
-module inverse() {
-	difference() {
-		square(1e5,center=true);
-		children();
-	}
-}
-
-
-// TEST CODE
-
-use <mirror.scad>
-
-module arrow(l=1,w=.6,t=0.15) {
-	mirror_y() polygon([[0,0],[l,0],[l-w/2,w/2],[l-w/2-sqrt(2)*t,w/2],[l-t/2-sqrt(2)*t,t/2],[0,t/2]]);
-}
-
-module shape() {
-	polygon([[0,0],[1,0],[1.5,1],[2.5,1],[2,-1],[0,-1]]);
-}
-
-if(0) assign($fn=32) {
-
-	for (p = [0:10*3-1]) assign(o=floor(p/3)) {
-		translate([(p%3)*2.5,-o*3]) {
-			//%if (p % 3 == 1) translate([0,0,1]) shape();
-			if (p % 3 == 0) shape();
-			if (p % 3 == 1) translate([0.6,0]) arrow();
-			if (p % 3 == 2) {
-				if (o == 0) inset(d=0.3) shape();
-				if (o == 1) outset(d=0.3) shape();
-				if (o == 2) rounding(r=0.3) shape();
-				if (o == 3) fillet(r=0.3) shape();
-				if (o == 4) shell(d=0.3) shape();
-				if (o == 5) shell(d=-0.3) shape();
-				if (o == 6) shell(d=0.3,center=true) shape();
-				if (o == 7) rounding(r=0.3) fillet(r=0.3) shape();
-				if (o == 8) shell(d=0.3,center=true) fillet(r=0.3) rounding(r=0.3) shape();
-				if (o == 9) shell(d=-0.3) fillet(r=0.3) rounding(r=0.3) shape();
-			}
-		}
-	}
+// Inverse: covers the plane and subtracts children (used in inset)
+module _inverse() {
+  difference() {
+    square(1e5, center=true);
+    children();
+  }
 }
